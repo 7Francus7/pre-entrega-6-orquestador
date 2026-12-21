@@ -4,7 +4,7 @@ import sys
 from typing import Literal
 
 from langchain_core.messages import AIMessage
-from langgraph.graph import END, START, StateGraph
+from langgraph.graph import END, START, MessagesState, StateGraph
 
 from agents.analyst_agent import analyze
 from agents.research_agent import research
@@ -20,6 +20,8 @@ def validation(state: State):
         evidence = state["evidence"].copy()
         source = "archivo" if state["archive"] else "actual"
         for month, row in state.get("batch", {}).items():
+            if not isinstance(row, dict):
+                continue
             units = row.get("units")
             if (
                 month in state["pending"]
@@ -51,10 +53,13 @@ def validation(state: State):
         and result["percent"] == (round((b - a) * 100 / a, 2) if a else None)
     )
     return {
+        "analysis": result if valid else None,
         "task_completed": valid,
         "reason": "Cálculos verificados."
         if valid
-        else "El cálculo no coincide con las ventas.",
+        else "El cálculo no coincide con las ventas."
+        if result
+        else "El resultado está incompleto.",
     }
 
 
@@ -100,6 +105,10 @@ def supervisor(state: State):
             return decide("Sintesis", state["reason"])
         init["archive"] = True
         return decide("Investigador", state["reason"] + ". Consultá el archivo.")
+    if state["next_agent"] == "Analista":
+        return decide(
+            "Analista", state["reason"] + " Recalculá desde los datos aprobados."
+        )
     return decide(
         "Analista", state["reason"] + " Calculá la diferencia y el porcentaje."
     )
@@ -129,7 +138,7 @@ def synthesis(state: State):
 
 
 def build_graph():
-    builder = StateGraph(State)
+    builder = StateGraph(State, input_schema=MessagesState)
     builder.add_node("Supervisor", supervisor)
     builder.add_node("Investigador", research)
     builder.add_node("Analista", analyze)

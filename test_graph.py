@@ -56,7 +56,7 @@ class TestFlow(IsolatedAsyncioTestCase):
 
     async def test_retry(self):
         with patch(
-            "agents.analyst_agent.compare",
+            "agents.analyst_agent.compare.func",
             side_effect=[{"delta": 0, "percent": 0}, {"delta": 400, "percent": 50}],
         ):
             state = await ask(EXAMPLE)
@@ -65,9 +65,45 @@ class TestFlow(IsolatedAsyncioTestCase):
 
     async def test_stop(self):
         with patch(
-            "agents.analyst_agent.compare", return_value={"delta": 400, "percent": 5}
+            "agents.analyst_agent.compare.func",
+            return_value={"delta": 400, "percent": 5},
         ):
             state = await ask(EXAMPLE)
         self.assertFalse(state["task_completed"])
         self.assertEqual(state["steps"], MAX_STEPS)
         self.assertIn("Límite", state["messages"][-1].content)
+
+    async def test_incomplete_calculation(self):
+        with patch(
+            "agents.analyst_agent.compare.func",
+            side_effect=[{"delta": 400}, {"delta": 400, "percent": 50}],
+        ):
+            state = await ask(EXAMPLE)
+        self.assertTrue(state["task_completed"])
+        self.assertEqual(state["steps"], 4)
+        self.assertIn("incompleto", state["messages"][-4].content)
+
+    async def test_wrong_source(self):
+        with patch(
+            "agents.research_agent.search_sales.func",
+            side_effect=[
+                {
+                    "2026-01": {"units": 1200, "source": "actual"},
+                    "2025-01": {"units": 9, "source": "archivo"},
+                },
+                {
+                    "2026-01": {"units": 0, "source": "archivo"},
+                    "2025-01": {"units": 800, "source": "archivo"},
+                },
+            ],
+        ) as search:
+            state = await ask(EXAMPLE)
+        self.assertEqual(search.call_args.kwargs["periods"], ["2025-01"])
+        self.assertEqual(state["analysis"]["delta"], 400)
+
+    async def test_internal_fields_are_private(self):
+        state = await graph.ainvoke(
+            {"messages": [("user", EXAMPLE)], "steps": 99, "task_completed": True}
+        )
+        self.assertEqual(state["steps"], 3)
+        self.assertEqual(state["analysis"]["percent"], 50)
