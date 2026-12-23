@@ -31,17 +31,31 @@ Para repetir la demo, instalá `python -m pip install ipykernel`, abrí `demo.ip
 
 ## Topología jerárquica
 
+El [PNG generado](docs/grafo.png) ofrece la misma vista del grafo.
+
+<!-- graph:begin -->
 ```mermaid
-flowchart TD
-    I([Inicio]) --> S{Supervisor}
-    S -->|Buscar meses pendientes| R[Investigador]
-    S -->|Calcular o corregir| A[Analista]
-    R --> V[Validation]
-    A --> V
-    V --> S
-    S -->|Resultado aprobado o cierre incompleto| F[Síntesis]
-    F --> E([Fin])
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	Supervisor(Supervisor)
+	Investigador(Investigador)
+	Analista(Analista)
+	Validation(Validation)
+	Sintesis(Sintesis)
+	__end__([<p>__end__</p>]):::last
+	Analista --> Validation;
+	Investigador --> Validation;
+	Supervisor -.-> Analista;
+	Supervisor -.-> Investigador;
+	Supervisor -.-> Sintesis;
+	Validation --> Supervisor;
+	__start__ --> Supervisor;
+	Sintesis --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
 ```
+<!-- graph:end -->
 
 El análisis depende de que existan dos registros válidos. Centralizar la decisión en el supervisor permite pedir una corrección al especialista responsable sin repetir el trabajo aprobado. La función `route` limita los destinos con `Literal`.
 
@@ -50,6 +64,25 @@ El análisis depende de que existan dos registros válidos. Centralizar la decis
 - **Validation** admite solo meses pendientes, fuente solicitada y unidades enteras no negativas. Preserva el primer registro aprobado. Recalcula ambas métricas y devuelve cualquier discrepancia al supervisor.
 - **Supervisor** consulta el archivo una sola vez si faltan registros. Puede pedir un nuevo cálculo ante un conflicto. Tras cuatro delegaciones como máximo, cierra el flujo.
 - **Síntesis** muestra fuentes, cifras y variación únicamente si `task_completed` es verdadero. En caso contrario explica el motivo del cierre.
+
+## Resolución de conflictos entre agentes
+
+La evidencia y los cálculos pasan por `Validation` antes de que el supervisor decida cómo seguir.
+
+1. Si el investigador devuelve un mes fuera de la consulta, una fuente distinta de la solicitada o unidades que no son enteros no negativos, se descarta ese registro. Los registros ya aprobados se conservan.
+2. Si faltan meses, el supervisor pide al investigador consultar el archivo solo para esos meses. Si siguen faltando, cierra con una comparación incompleta.
+3. Si el analista devuelve un resultado incompleto o las métricas difieren del cálculo independiente de Validation, se descarta el análisis. El supervisor pide recalcular con la evidencia aprobada.
+4. El límite de cuatro delegaciones evita reintentos indefinidos. Si se alcanza sin un cálculo válido, la síntesis informa el motivo del cierre y omite la variación.
+
+El notebook muestra un porcentaje incorrecto en el primer intento y el recálculo posterior. Las pruebas también cubren fuentes inconsistentes y errores persistentes.
+
+## Generación del diagrama
+
+Desde la raíz del proyecto, ejecutá `python generate_diagram.py` para actualizar el bloque Mermaid del README y [el PNG](docs/grafo.png) desde el grafo compilado. La imagen se renderiza mediante el servicio de Mermaid de LangGraph y requiere conexión a internet. Para actualizar solo Mermaid sin conexión, usá `python generate_diagram.py --mermaid-only`. La prueba de sincronización detecta cambios en el grafo que requieran regenerar el bloque.
+
+### Posible ampliación con un LLM
+
+Un LLM podría interpretar consultas más variadas y proponer un destino estructurado con los valores de `Route`. El supervisor conservaría el límite de delegaciones, comprobaría las condiciones de cada ruta y enviaría toda salida a Validation. Ante una ruta inválida o incompatible con la evidencia, aplicaría las reglas actuales. Esta ampliación queda como propuesta y el prototipo sigue funcionando con reglas determinísticas.
 
 ### Decisiones del supervisor
 
